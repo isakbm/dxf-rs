@@ -713,6 +713,15 @@
   MTEXT
 
   -->
+  <Entity Name="Mesh" SubclassMarker="AcDbSubDMesh" TypeString="MESH" MinVersion="R2010" GenerateReaderFunction="false" GenerateWriterFunction="false">
+    <Field Name="version" Code="71" Type="i16" DefaultValue="2" />
+    <Field Name="is_blend_crease" Code="72" Type="bool" DefaultValue="false" />
+    <Field Name="subdivision_level" Code="91" Type="i32" DefaultValue="0" />
+    <Field Name="vertices" Code="10" Type="Point" DefaultValue="vec![]" AllowMultiples="true" />
+    <Field Name="faces" Code="90" Type="Vec&lt;i32&gt;" DefaultValue="vec![]" AllowMultiples="true" />
+    <Field Name="edges" Code="90" Type="(i32, i32)" DefaultValue="vec![]" AllowMultiples="true" />
+    <Field Name="edge_creases" Code="140" Type="f64" DefaultValue="vec![]" AllowMultiples="true" />
+  </Entity>
   <Entity Name="MText" SubclassMarker="AcDbMText" TypeString="MTEXT" HasXData="true" GenerateReaderFunction="false" MinVersion="R13">
     <Field Name="insertion_point" Code="10" Type="Point" DefaultValue="Point::origin()" CodeOverrides="10,20,30" />
     <Field Name="initial_text_height" Code="40" Type="f64" DefaultValue="1.0" />

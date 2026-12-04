@@ -799,6 +799,9 @@ impl Entity {
             EntityType::MText(ref mut mtext) => {
                 Entity::apply_custom_reader_mtext(&mut self.common, mtext, iter)
             }
+            EntityType::Mesh(ref mut mesh) => {
+                Entity::apply_custom_reader_mesh(&mut self.common, mesh, iter)
+            }
             _ => Ok(false), // no custom reader
         }
     }
@@ -1155,6 +1158,61 @@ impl Entity {
             }
         }
     }
+    fn apply_custom_reader_mesh(
+        common: &mut EntityCommon,
+        mesh: &mut Mesh,
+        iter: &mut CodePairPutBack,
+    ) -> DxfResult<bool> {
+        let mut list = 0;
+        let mut values_left = 0;
+        let mut face_left = 0;
+        let mut edge_start = None;
+        let mut in_overrides = false;
+        loop {
+            let pair = next_pair!(iter);
+            if in_overrides {
+                if pair.code >= 1000 {
+                    common.apply_individual_pair(&pair, iter)?;
+                }
+                continue;
+            }
+            match pair.code {
+                71 => mesh.version = pair.assert_i16()?,
+                72 => mesh.is_blend_crease = as_bool(pair.assert_i16()?),
+                91 => mesh.subdivision_level = pair.assert_i32()?,
+                92 => (),
+                10 => mesh
+                    .vertices
+                    .push(Point::new(pair.assert_f64()?, 0.0, 0.0)),
+                20 => vec_last!(mesh.vertices).y = pair.assert_f64()?,
+                30 => vec_last!(mesh.vertices).z = pair.assert_f64()?,
+                93 | 94 => {
+                    list = pair.code;
+                    values_left = pair.assert_i32()? * if list == 94 { 2 } else { 1 };
+                }
+                95 => values_left = 0,
+                140 => mesh.edge_creases.push(pair.assert_f64()?),
+                90 if values_left == 0 => in_overrides = true,
+                90 => {
+                    let value = pair.assert_i32()?;
+                    values_left -= 1;
+                    if list == 94 {
+                        match edge_start.take() {
+                            Some(start) => mesh.edges.push((start, value)),
+                            None => edge_start = Some(value),
+                        }
+                    } else if face_left == 0 {
+                        mesh.faces.push(Vec::with_capacity(value.max(0) as usize));
+                        face_left = value;
+                    } else {
+                        vec_last!(mesh.faces).push(value);
+                        face_left -= 1;
+                    }
+                }
+                _ => common.apply_individual_pair(&pair, iter)?,
+            }
+        }
+    }
     fn apply_custom_reader_mtext(
         common: &mut EntityCommon,
         mtext: &mut MText,
@@ -1343,6 +1401,9 @@ impl Entity {
             EntityType::Vertex(ref v) => {
                 Entity::add_custom_code_pairs_vertex(pairs, v, version);
             }
+            EntityType::Mesh(ref mesh) => {
+                Entity::add_custom_code_pairs_mesh(pairs, mesh);
+            }
             _ => return false, // no custom code pairs
         }
 
@@ -1434,6 +1495,36 @@ impl Entity {
         pairs.push(CodePair::new_f64(24, dim.definition_point_3.y));
         pairs.push(CodePair::new_f64(34, dim.definition_point_3.z));
         true
+    }
+    fn add_custom_code_pairs_mesh(pairs: &mut Vec<CodePair>, mesh: &Mesh) {
+        pairs.push(CodePair::new_str(100, "AcDbSubDMesh"));
+        pairs.push(CodePair::new_i16(71, mesh.version));
+        pairs.push(CodePair::new_i16(72, as_i16(mesh.is_blend_crease)));
+        pairs.push(CodePair::new_i32(91, mesh.subdivision_level));
+        pairs.push(CodePair::new_i32(92, mesh.vertices.len() as i32));
+        for vertex in &mesh.vertices {
+            pairs.push(CodePair::new_f64(10, vertex.x));
+            pairs.push(CodePair::new_f64(20, vertex.y));
+            pairs.push(CodePair::new_f64(30, vertex.z));
+        }
+        let face_list_size: usize = mesh.faces.iter().map(|face| face.len() + 1).sum();
+        pairs.push(CodePair::new_i32(93, face_list_size as i32));
+        for face in &mesh.faces {
+            pairs.push(CodePair::new_i32(90, face.len() as i32));
+            for &index in face {
+                pairs.push(CodePair::new_i32(90, index));
+            }
+        }
+        pairs.push(CodePair::new_i32(94, mesh.edges.len() as i32));
+        for &(start, end) in &mesh.edges {
+            pairs.push(CodePair::new_i32(90, start));
+            pairs.push(CodePair::new_i32(90, end));
+        }
+        pairs.push(CodePair::new_i32(95, mesh.edge_creases.len() as i32));
+        for &crease in &mesh.edge_creases {
+            pairs.push(CodePair::new_f64(140, crease));
+        }
+        pairs.push(CodePair::new_i32(90, 0));
     }
     fn add_custom_code_pairs_polyline(
         pairs: &mut Vec<CodePair>,
